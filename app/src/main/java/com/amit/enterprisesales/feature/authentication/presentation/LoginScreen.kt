@@ -1,4 +1,4 @@
-﻿package com.amit.enterprisesales.feature.authentication.presentation
+package com.amit.enterprisesales.feature.authentication.presentation
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,6 +18,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,14 +28,22 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.amit.enterprisesales.feature.authentication.domain.model.AuthSession
+import kotlinx.coroutines.flow.collect
 
 @Composable
 fun LoginScreen(
     modifier: Modifier = Modifier,
+    onLoginSuccess: (AuthSession) -> Unit,
     viewModel: LoginViewModel = hiltViewModel()
 ) {
-
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    LaunchedEffect(viewModel) {
+        viewModel.loginSuccess.collect { session ->
+            onLoginSuccess(session)
+        }
+    }
 
     Column(
         modifier = modifier
@@ -44,7 +53,6 @@ fun LoginScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-
         Text(
             text = "EnterpriseSales",
             style = MaterialTheme.typography.headlineLarge,
@@ -79,9 +87,7 @@ fun LoginScreen(
                 keyboardType = KeyboardType.Email
             ),
             supportingText = {
-                uiState.emailError?.let {
-                    Text(it)
-                }
+                uiState.emailError?.let { Text(it) }
             }
         )
 
@@ -113,9 +119,7 @@ fun LoginScreen(
                 }
             },
             supportingText = {
-                uiState.passwordError?.let {
-                    Text(it)
-                }
+                uiState.passwordError?.let { Text(it) }
             }
         )
 

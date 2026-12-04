@@ -1,4 +1,3 @@
-
 package com.amit.enterprisesales.backend.config;
 
 import com.amit.enterprisesales.backend.security.JwtAuthenticationFilter;
@@ -14,9 +13,11 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 
 @Configuration
 @EnableWebSecurity
+@EnableMethodSecurity
 public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
@@ -66,6 +67,7 @@ public class SecurityConfig {
 
                         // Public endpoints
                         .requestMatchers(
+                                "/error",
                                 "/api/v1/health",
                                 "/api/v1/db-health"
                         ).permitAll()

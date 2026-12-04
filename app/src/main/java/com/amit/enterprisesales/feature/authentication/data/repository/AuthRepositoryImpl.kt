@@ -1,32 +1,52 @@
-﻿package com.amit.enterprisesales.feature.authentication.data.repository
 
+package com.amit.enterprisesales.feature.authentication.data.repository
+
+import android.util.Log
+import com.amit.enterprisesales.feature.authentication.data.local.AuthTokenStorage
 import com.amit.enterprisesales.feature.authentication.data.remote.datasource.AuthRemoteDataSource
 import com.amit.enterprisesales.feature.authentication.data.remote.dto.LoginRequestDto
 import com.amit.enterprisesales.feature.authentication.domain.model.AuthResult
 import com.amit.enterprisesales.feature.authentication.domain.model.AuthSession
 import com.amit.enterprisesales.feature.authentication.domain.model.AuthUser
+import com.amit.enterprisesales.feature.authentication.domain.model.SessionRestoreResult
 import com.amit.enterprisesales.feature.authentication.domain.repository.AuthRepository
-import retrofit2.HttpException
 import java.io.IOException
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import retrofit2.HttpException
 
 class AuthRepositoryImpl @Inject constructor(
-    private val remoteDataSource: AuthRemoteDataSource
+    private val remoteDataSource: AuthRemoteDataSource,
+    private val tokenStorage: AuthTokenStorage
 ) : AuthRepository {
+
+    companion object {
+        private const val TAG = "AuthRepository"
+    }
 
     override suspend fun login(
         email: String,
         password: String
     ): AuthResult {
 
-        return try {
+        var failureStage = "Remote login request"
 
+        return try {
             val response = remoteDataSource.login(
                 LoginRequestDto(
                     email = email,
                     password = password
                 )
+            )
+
+            val expiresAtEpochMillis =
+                System.currentTimeMillis() + (response.expiresIn * 1000L)
+
+            failureStage = "Secure token storage"
+
+            tokenStorage.saveToken(
+                token = response.accessToken,
+                expiresAtEpochMillis = expiresAtEpochMillis
             )
 
             AuthResult.Success(
@@ -35,12 +55,19 @@ class AuthRepositoryImpl @Inject constructor(
                     user = AuthUser(
                         id = response.userId,
                         name = response.fullName,
-                        email = response.email
+                        email = response.email,
+                        role = response.role
                     )
                 )
             )
 
         } catch (exception: HttpException) {
+
+            Log.e(
+                TAG,
+                "HTTP error during login. Code: ${exception.code()}",
+                exception
+            )
 
             val message = when (exception.code()) {
                 400 -> "Please check your login details"
@@ -54,19 +81,120 @@ class AuthRepositoryImpl @Inject constructor(
             AuthResult.Failure(message)
 
         } catch (exception: CancellationException) {
-
             throw exception
 
         } catch (exception: IOException) {
 
+            Log.e(
+                TAG,
+                "Login failed during: $failureStage",
+                exception
+            )
+
             AuthResult.Failure(
                 "Unable to connect to the server. Check your internet connection."
             )
+
         } catch (exception: Exception) {
+
+            Log.e(
+                TAG,
+                "Unexpected login failure during: $failureStage",
+                exception
+            )
 
             AuthResult.Failure(
                 "Something went wrong. Please try again."
             )
         }
+    }
+
+    override suspend fun restoreSession(): SessionRestoreResult {
+
+        var failureStage = "Reading stored token"
+
+        return try {
+            val storedToken = tokenStorage.getToken()
+                ?: return SessionRestoreResult.NoSession
+
+            if (storedToken.expiresAtEpochMillis <= System.currentTimeMillis()) {
+                tokenStorage.clearToken()
+
+                return SessionRestoreResult.SessionExpired(
+                    "Your session has expired. Please log in again."
+                )
+            }
+
+            failureStage = "Verifying session with backend"
+
+            val currentUser = remoteDataSource.getCurrentUser()
+
+            SessionRestoreResult.Success(
+                session = AuthSession(
+                    accessToken = storedToken.token,
+                    user = AuthUser(
+                        id = currentUser.userId,
+                        name = currentUser.fullName,
+                        email = currentUser.email,
+                        role = currentUser.role
+                    )
+                )
+            )
+
+        } catch (exception: HttpException) {
+
+            Log.e(
+                TAG,
+                "HTTP error during session restoration. Code: ${exception.code()}",
+                exception
+            )
+
+            when (exception.code()) {
+                401, 403 -> {
+                    tokenStorage.clearToken()
+
+                    SessionRestoreResult.SessionExpired(
+                        "Your session is no longer valid. Please log in again."
+                    )
+                }
+
+                else -> {
+                    SessionRestoreResult.RetryableFailure(
+                        "Unable to verify your session. Please try again."
+                    )
+                }
+            }
+
+        } catch (exception: CancellationException) {
+            throw exception
+
+        } catch (exception: IOException) {
+
+            Log.e(
+                TAG,
+                "Session restoration failed during: $failureStage",
+                exception
+            )
+
+            SessionRestoreResult.RetryableFailure(
+                "Unable to connect to the server. Please check your internet connection."
+            )
+
+        } catch (exception: Exception) {
+
+            Log.e(
+                TAG,
+                "Unexpected session restoration failure during: $failureStage",
+                exception
+            )
+
+            SessionRestoreResult.RetryableFailure(
+                "Unable to restore your session. Please try again."
+            )
+        }
+    }
+
+    override suspend fun logout() {
+        tokenStorage.clearToken()
     }
 }

@@ -1,5 +1,7 @@
 package com.amit.enterprisesales.di
 
+import com.amit.enterprisesales.feature.authentication.data.local.AuthTokenStorage
+import com.amit.enterprisesales.feature.authentication.data.local.SecureAuthTokenStorage
 import com.amit.enterprisesales.feature.authentication.data.repository.AuthRepositoryImpl
 import com.amit.enterprisesales.feature.authentication.domain.repository.AuthRepository
 import dagger.Binds
@@ -17,4 +19,10 @@ abstract class AuthenticationModule {
     abstract fun bindAuthRepository(
         implementation: AuthRepositoryImpl
     ): AuthRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindAuthTokenStorage(
+        implementation: SecureAuthTokenStorage
+    ): AuthTokenStorage
 }

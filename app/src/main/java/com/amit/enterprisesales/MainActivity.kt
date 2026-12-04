@@ -5,10 +5,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
-import com.amit.enterprisesales.feature.authentication.presentation.LoginScreen
+import com.amit.enterprisesales.app.presentation.AppRoot
 import com.amit.enterprisesales.ui.theme.EnterpriseSalesTheme
 import dagger.hilt.android.AndroidEntryPoint
 
@@ -22,13 +21,10 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             EnterpriseSalesTheme {
-                Scaffold(
+                Surface(
                     modifier = Modifier.fillMaxSize()
-                ) { innerPadding ->
-
-                    LoginScreen(
-                        modifier = Modifier.padding(innerPadding)
-                    )
+                ) {
+                    AppRoot()
                 }
             }
         }

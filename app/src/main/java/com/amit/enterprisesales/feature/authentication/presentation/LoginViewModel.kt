@@ -3,12 +3,15 @@ package com.amit.enterprisesales.feature.authentication.presentation
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.amit.enterprisesales.feature.authentication.domain.model.AuthResult
+import com.amit.enterprisesales.feature.authentication.domain.model.AuthSession
 import com.amit.enterprisesales.feature.authentication.domain.usecase.LoginUseCase
 import com.amit.enterprisesales.feature.authentication.domain.usecase.ValidateLoginInputUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -21,6 +24,9 @@ class LoginViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(LoginUiState())
     val uiState = _uiState.asStateFlow()
+
+    private val _loginSuccess = MutableSharedFlow<AuthSession>()
+    val loginSuccess = _loginSuccess.asSharedFlow()
 
     fun onEmailChanged(email: String) {
         _uiState.update {
@@ -80,22 +86,32 @@ class LoginViewModel @Inject constructor(
             }
 
             try {
-                val result = loginUseCase(
-                    email = currentState.email.trim(),
-                    password = currentState.password
-                )
-
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        statusMessage = when (result) {
-                            is AuthResult.Success ->
-                                "Welcome, ${result.session.user.name}!"
-
-                            is AuthResult.Failure ->
-                                result.message
-                        }
+                when (
+                    val result = loginUseCase(
+                        email = currentState.email.trim(),
+                        password = currentState.password
                     )
+                ) {
+                    is AuthResult.Success -> {
+                        _uiState.update {
+                            it.copy(
+                                isLoading = false,
+                                password = "",
+                                statusMessage = null
+                            )
+                        }
+
+                        _loginSuccess.emit(result.session)
+                    }
+
+                    is AuthResult.Failure -> {
+                        _uiState.update {
+                            it.copy(
+                                isLoading = false,
+                                statusMessage = result.message
+                            )
+                        }
+                    }
                 }
             } catch (exception: CancellationException) {
                 throw exception

@@ -1,7 +1,8 @@
-package com.amit.enterprisesales.di
+﻿package com.amit.enterprisesales.di
 
 import com.amit.enterprisesales.BuildConfig
 import com.amit.enterprisesales.feature.authentication.data.remote.api.AuthApiService
+import com.amit.enterprisesales.feature.authentication.data.remote.interceptor.AuthInterceptor
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import dagger.Module
@@ -28,11 +29,14 @@ object NetworkModule {
 
     @Provides
     @Singleton
-    fun provideOkHttpClient(): OkHttpClient {
+    fun provideOkHttpClient(
+        authInterceptor: AuthInterceptor
+    ): OkHttpClient {
         return OkHttpClient.Builder()
             .connectTimeout(30, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
+            .addInterceptor(authInterceptor)
             .build()
     }
 
