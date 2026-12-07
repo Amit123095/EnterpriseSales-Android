@@ -1,4 +1,3 @@
-
 package com.amit.enterprisesales.backend.dto.auth;
 
 import java.util.UUID;
@@ -10,6 +9,9 @@ public record LoginResponse(
         UUID userId,
         String fullName,
         String email,
-        String role
+        String role,
+        UUID sessionId,
+        String refreshToken,
+        long refreshExpiresIn
 ) {
 }

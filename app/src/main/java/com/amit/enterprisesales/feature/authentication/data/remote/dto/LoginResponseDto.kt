@@ -7,5 +7,8 @@ data class LoginResponseDto(
     val userId: String,
     val fullName: String,
     val email: String,
-    val role: String
+    val role: String,
+    val sessionId: String,
+    val refreshToken: String,
+    val refreshExpiresIn: Long
 )

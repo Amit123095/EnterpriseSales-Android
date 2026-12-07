@@ -1,5 +1,6 @@
 package com.amit.enterprisesales.backend.service;
 
+import com.amit.enterprisesales.backend.dto.auth.CurrentUserResponse;
 import com.amit.enterprisesales.backend.dto.auth.LoginRequest;
 import com.amit.enterprisesales.backend.dto.auth.LoginResponse;
 import com.amit.enterprisesales.backend.dto.auth.RegisterRequest;
@@ -19,9 +20,10 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.OffsetDateTime;
 import java.util.Locale;
 
-import com.amit.enterprisesales.backend.dto.auth.CurrentUserResponse;
 
 @Service
 public class AuthService {
@@ -29,17 +31,20 @@ public class AuthService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final UserSessionService userSessionService;
     private final long jwtExpirationMs;
 
     public AuthService(
             UserRepository userRepository,
             PasswordEncoder passwordEncoder,
             JwtService jwtService,
+            UserSessionService userSessionService,
             @Value("${security.jwt.expiration-ms}") long jwtExpirationMs
     ) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
+        this.userSessionService = userSessionService;
         this.jwtExpirationMs = jwtExpirationMs;
     }
 
@@ -89,7 +94,7 @@ public class AuthService {
         }
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public LoginResponse login(LoginRequest request) {
 
         String email = request.email()
@@ -97,8 +102,7 @@ public class AuthService {
                 .toLowerCase(Locale.ROOT);
 
         User user = userRepository.findByEmailIgnoreCase(email)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.UNAUTHORIZED,
+                .orElseThrow(() -> unauthorized(
                         "Invalid email or password"
                 ));
 
@@ -108,16 +112,57 @@ public class AuthService {
         );
 
         if (!passwordMatches || !user.isActive()) {
-            throw new ResponseStatusException(
-                    HttpStatus.UNAUTHORIZED,
-                    "Invalid email or password"
-            );
+            throw unauthorized("Invalid email or password");
         }
 
+        UserSessionService.SessionTokens sessionTokens =
+                userSessionService.createSession(user);
+
+        return createLoginResponse(user, sessionTokens);
+    }
+
+    @Transactional
+    public LoginResponse refresh(String refreshToken) {
+
+        if (refreshToken == null || refreshToken.isBlank()) {
+            throw unauthorized("Refresh token is required");
+        }
+
+        UserSessionService.SessionTokens sessionTokens =
+                userSessionService.rotateRefreshToken(refreshToken)
+                        .orElseThrow(() -> unauthorized(
+                                "Refresh token is invalid, expired, or revoked"
+                        ));
+
+        User user = userRepository.findById(sessionTokens.userId())
+                .orElseThrow(() -> unauthorized(
+                        "User account not found"
+                ));
+
+        if (!user.isActive()) {
+            throw unauthorized("User account is inactive");
+        }
+
+        return createLoginResponse(user, sessionTokens);
+    }
+
+    private LoginResponse createLoginResponse(
+            User user,
+            UserSessionService.SessionTokens sessionTokens
+    ) {
         String accessToken = jwtService.generateToken(
                 user.getId(),
+                sessionTokens.sessionId(),
                 user.getEmail(),
                 user.getUserRole().name()
+        );
+
+        long refreshExpiresIn = Math.max(
+                0,
+                Duration.between(
+                        OffsetDateTime.now(),
+                        sessionTokens.expiresAt()
+                ).getSeconds()
         );
 
         return new LoginResponse(
@@ -127,24 +172,43 @@ public class AuthService {
                 user.getId(),
                 user.getFullName(),
                 user.getEmail(),
-                user.getUserRole().name()
+                user.getUserRole().name(),
+                sessionTokens.sessionId(),
+                sessionTokens.refreshToken(),
+                refreshExpiresIn
         );
     }
+
+
+    @Transactional
+    public void logout(
+            java.util.UUID sessionId,
+            java.util.UUID userId
+    ) {
+        boolean revoked = userSessionService.revokeSession(
+                sessionId,
+                userId
+        );
+
+        if (!revoked) {
+            throw new ResponseStatusException(
+                    HttpStatus.UNAUTHORIZED,
+                    "Session is invalid or already revoked"
+            );
+        }
+    }
+
 
     @Transactional(readOnly = true)
     public CurrentUserResponse getCurrentUser(String email) {
 
         User user = userRepository.findByEmailIgnoreCase(email)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.UNAUTHORIZED,
+                .orElseThrow(() -> unauthorized(
                         "User account not found"
                 ));
 
         if (!user.isActive()) {
-            throw new ResponseStatusException(
-                    HttpStatus.UNAUTHORIZED,
-                    "User account is inactive"
-            );
+            throw unauthorized("User account is inactive");
         }
 
         return new CurrentUserResponse(
@@ -152,6 +216,13 @@ public class AuthService {
                 user.getFullName(),
                 user.getEmail(),
                 user.getUserRole().name()
+        );
+    }
+
+    private ResponseStatusException unauthorized(String message) {
+        return new ResponseStatusException(
+                HttpStatus.UNAUTHORIZED,
+                message
         );
     }
 }

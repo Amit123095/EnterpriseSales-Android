@@ -11,7 +11,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -22,6 +21,7 @@ import com.amit.enterprisesales.feature.authentication.domain.model.AuthSession
 fun DashboardScreen(
     session: AuthSession,
     onLogout: () -> Unit,
+    onOpenCustomers: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -86,6 +86,15 @@ fun DashboardScreen(
         }
 
         Spacer(modifier = Modifier.height(32.dp))
+
+        Button(
+            onClick = onOpenCustomers,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Customer Management")
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
 
         Button(
             onClick = onLogout,

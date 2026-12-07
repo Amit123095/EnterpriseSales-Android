@@ -20,8 +20,10 @@ class AuthInterceptor @Inject constructor(
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
 
-        if (request.url.host != apiHost ||
-            request.url.encodedPath.endsWith("/api/v1/auth/login")
+        if (
+            request.url.host != apiHost ||
+            request.url.encodedPath.endsWith("/api/v1/auth/login") ||
+            request.url.encodedPath.endsWith("/api/v1/auth/refresh")
         ) {
             return chain.proceed(request)
         }
@@ -30,17 +32,7 @@ class AuthInterceptor @Inject constructor(
             tokenStorage.getToken()
         }
 
-        val validToken = storedToken?.takeIf {
-            it.expiresAtEpochMillis > System.currentTimeMillis()
-        }
-
-        if (storedToken != null && validToken == null) {
-            runBlocking(Dispatchers.IO) {
-                tokenStorage.clearToken()
-            }
-        }
-
-        val authenticatedRequest = validToken?.let {
+        val authenticatedRequest = storedToken?.let {
             request.newBuilder()
                 .header("Authorization", "Bearer ${it.token}")
                 .build()

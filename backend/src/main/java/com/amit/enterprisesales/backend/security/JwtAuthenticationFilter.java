@@ -1,9 +1,9 @@
-
 package com.amit.enterprisesales.backend.security;
 
 import com.amit.enterprisesales.backend.entity.User;
 import com.amit.enterprisesales.backend.entity.UserRole;
 import com.amit.enterprisesales.backend.repository.UserRepository;
+import com.amit.enterprisesales.backend.repository.UserSessionRepository;
 
 import io.jsonwebtoken.Claims;
 
@@ -20,6 +20,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -28,13 +29,22 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtService jwtService;
     private final UserRepository userRepository;
+    private final UserSessionRepository userSessionRepository;
 
     public JwtAuthenticationFilter(
             JwtService jwtService,
-            UserRepository userRepository
+            UserRepository userRepository,
+            UserSessionRepository userSessionRepository
     ) {
         this.jwtService = jwtService;
         this.userRepository = userRepository;
+        this.userSessionRepository = userSessionRepository;
+    }
+
+    @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        return "POST".equalsIgnoreCase(request.getMethod())
+                && "/api/v1/auth/refresh".equals(request.getServletPath());
     }
 
     @Override
@@ -56,7 +66,6 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
         String token = authorizationHeader.substring(7);
 
-        // Step 1: Validate JWT signature and expiration.
         Claims claims;
 
         try {
@@ -74,8 +83,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         String userId = claims.getSubject();
         String email = claims.get("email", String.class);
         String role = claims.get("role", String.class);
+        String sessionId = claims.get("sessionId", String.class);
 
-        if (userId == null || email == null || role == null) {
+        if (userId == null || email == null ||
+                role == null || sessionId == null) {
+
             response.sendError(
                     HttpServletResponse.SC_UNAUTHORIZED,
                     "Invalid authentication token"
@@ -83,20 +95,20 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             return;
         }
 
-        // Step 2: Validate user ID format.
         UUID tokenUserId;
+        UUID tokenSessionId;
 
         try {
             tokenUserId = UUID.fromString(userId);
+            tokenSessionId = UUID.fromString(sessionId);
         } catch (IllegalArgumentException exception) {
             response.sendError(
                     HttpServletResponse.SC_UNAUTHORIZED,
-                    "Invalid user ID in authentication token"
+                    "Invalid user or session ID in authentication token"
             );
             return;
         }
 
-        // Step 3: Validate role against the allowed enum.
         UserRole tokenRole;
 
         try {
@@ -109,7 +121,6 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             return;
         }
 
-        // Step 4: Retrieve current user from PostgreSQL.
         User user = userRepository.findByEmailIgnoreCase(email)
                 .orElse(null);
 
@@ -126,7 +137,6 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             return;
         }
 
-        // Step 5: Ensure the JWT role matches the current database role.
         if (user.getUserRole() != tokenRole) {
             SecurityContextHolder.clearContext();
 
@@ -137,7 +147,24 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             return;
         }
 
-        // Step 6: Set authenticated user using current database role.
+        // Verify that this JWT belongs to an active database session.
+        boolean activeSession =
+                userSessionRepository.existsActiveSession(
+                        tokenSessionId,
+                        tokenUserId,
+                        OffsetDateTime.now()
+                );
+
+        if (!activeSession) {
+            SecurityContextHolder.clearContext();
+
+            response.sendError(
+                    HttpServletResponse.SC_UNAUTHORIZED,
+                    "Session is invalid, expired, or revoked. Please log in again."
+            );
+            return;
+        }
+
         UsernamePasswordAuthenticationToken authentication =
                 new UsernamePasswordAuthenticationToken(
                         user.getEmail(),

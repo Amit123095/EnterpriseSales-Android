@@ -30,39 +30,59 @@ class SecureAuthTokenStorage @Inject constructor(
 
     override suspend fun saveToken(
         token: String,
-        expiresAtEpochMillis: Long
+        expiresAtEpochMillis: Long,
+        refreshToken: String,
+        refreshExpiresAtEpochMillis: Long,
+        sessionId: String
     ) {
-        require(token.isNotBlank()) { "Token must not be blank" }
-        require(expiresAtEpochMillis > 0) {
-            "Token expiry must be a valid timestamp"
+        require(token.isNotBlank()) { "Access token must not be blank" }
+        require(refreshToken.isNotBlank()) { "Refresh token must not be blank" }
+        require(sessionId.isNotBlank()) { "Session ID must not be blank" }
+        require(expiresAtEpochMillis > 0) { "Invalid access token expiry" }
+        require(refreshExpiresAtEpochMillis > 0) {
+            "Invalid refresh token expiry"
         }
 
-        val encryptedToken = encrypt(token)
+        val encryptedAccessToken = encrypt(token)
+        val encryptedRefreshToken = encrypt(refreshToken)
 
         dataStore.edit { preferences ->
-            preferences[ENCRYPTED_TOKEN_KEY] = encryptedToken
+            preferences[ENCRYPTED_TOKEN_KEY] = encryptedAccessToken
             preferences[TOKEN_EXPIRY_KEY] = expiresAtEpochMillis
+            preferences[ENCRYPTED_REFRESH_TOKEN_KEY] = encryptedRefreshToken
+            preferences[REFRESH_TOKEN_EXPIRY_KEY] = refreshExpiresAtEpochMillis
+            preferences[SESSION_ID_KEY] = sessionId
         }
     }
 
     override suspend fun getToken(): StoredAuthToken? {
         val preferences = dataStore.data.first()
-        val encryptedToken = preferences[ENCRYPTED_TOKEN_KEY]
+
+        val encryptedAccessToken = preferences[ENCRYPTED_TOKEN_KEY]
             ?: return null
 
-        val expiresAt = preferences[TOKEN_EXPIRY_KEY]
+        val accessExpiry = preferences[TOKEN_EXPIRY_KEY]
+        val encryptedRefreshToken = preferences[ENCRYPTED_REFRESH_TOKEN_KEY]
+        val refreshExpiry = preferences[REFRESH_TOKEN_EXPIRY_KEY]
+        val sessionId = preferences[SESSION_ID_KEY]
 
-        if (expiresAt == null) {
+        if (
+            accessExpiry == null ||
+            encryptedRefreshToken == null ||
+            refreshExpiry == null ||
+            sessionId.isNullOrBlank()
+        ) {
             clearToken()
             return null
         }
 
         return try {
-            val token = decrypt(encryptedToken)
-
             StoredAuthToken(
-                token = token,
-                expiresAtEpochMillis = expiresAt
+                token = decrypt(encryptedAccessToken),
+                expiresAtEpochMillis = accessExpiry,
+                refreshToken = decrypt(encryptedRefreshToken),
+                refreshExpiresAtEpochMillis = refreshExpiry,
+                sessionId = sessionId
             )
         } catch (exception: CancellationException) {
             throw exception
@@ -76,15 +96,18 @@ class SecureAuthTokenStorage @Inject constructor(
         dataStore.edit { preferences ->
             preferences.remove(ENCRYPTED_TOKEN_KEY)
             preferences.remove(TOKEN_EXPIRY_KEY)
+            preferences.remove(ENCRYPTED_REFRESH_TOKEN_KEY)
+            preferences.remove(REFRESH_TOKEN_EXPIRY_KEY)
+            preferences.remove(SESSION_ID_KEY)
         }
     }
 
-    private fun encrypt(token: String): String {
+    private fun encrypt(value: String): String {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
 
         val encryptedBytes = cipher.doFinal(
-            token.toByteArray(Charsets.UTF_8)
+            value.toByteArray(Charsets.UTF_8)
         )
 
         val combined = cipher.iv + encryptedBytes
@@ -92,11 +115,11 @@ class SecureAuthTokenStorage @Inject constructor(
         return Base64.encodeToString(combined, Base64.NO_WRAP)
     }
 
-    private fun decrypt(encryptedToken: String): String {
-        val combined = Base64.decode(encryptedToken, Base64.NO_WRAP)
+    private fun decrypt(encryptedValue: String): String {
+        val combined = Base64.decode(encryptedValue, Base64.NO_WRAP)
 
         require(combined.size > GCM_IV_LENGTH) {
-            "Invalid encrypted token"
+            "Invalid encrypted value"
         }
 
         val iv = combined.copyOfRange(0, GCM_IV_LENGTH)
@@ -138,7 +161,7 @@ class SecureAuthTokenStorage @Inject constructor(
             KeyGenParameterSpec.Builder(
                 KEY_ALIAS,
                 KeyProperties.PURPOSE_ENCRYPT or
-                    KeyProperties.PURPOSE_DECRYPT
+                        KeyProperties.PURPOSE_DECRYPT
             )
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                 .setEncryptionPaddings(
@@ -164,5 +187,14 @@ class SecureAuthTokenStorage @Inject constructor(
 
         val TOKEN_EXPIRY_KEY =
             longPreferencesKey("access_token_expiry")
+
+        val ENCRYPTED_REFRESH_TOKEN_KEY =
+            stringPreferencesKey("encrypted_refresh_token")
+
+        val REFRESH_TOKEN_EXPIRY_KEY =
+            longPreferencesKey("refresh_token_expiry")
+
+        val SESSION_ID_KEY =
+            stringPreferencesKey("session_id")
     }
 }

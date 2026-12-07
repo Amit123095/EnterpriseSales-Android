@@ -1,4 +1,3 @@
-
 package com.amit.enterprisesales.backend.security;
 
 import io.jsonwebtoken.Claims;
@@ -9,6 +8,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import javax.crypto.SecretKey;
+import java.util.Base64;
 import java.util.Date;
 import java.util.UUID;
 
@@ -22,21 +22,27 @@ public class JwtService {
             @Value("${security.jwt.secret}") String secret,
             @Value("${security.jwt.expiration-ms}") long expirationMs
     ) {
-        byte[] keyBytes = java.util.Base64.getDecoder().decode(secret);
+        byte[] keyBytes = Base64.getDecoder().decode(secret);
 
         this.secretKey = Keys.hmacShaKeyFor(keyBytes);
         this.expirationMs = expirationMs;
     }
 
-    public String generateToken(UUID userId, String email, String role) {
-
+    public String generateToken(
+            UUID userId,
+            UUID sessionId,
+            String email,
+            String role
+    ) {
         Date issuedAt = new Date();
+
         Date expiration = new Date(
                 issuedAt.getTime() + expirationMs
         );
 
         return Jwts.builder()
                 .subject(userId.toString())
+                .claim("sessionId", sessionId.toString())
                 .claim("email", email)
                 .claim("role", role)
                 .issuedAt(issuedAt)
@@ -65,6 +71,12 @@ public class JwtService {
     public UUID extractUserId(String token) {
         return UUID.fromString(
                 extractAllClaims(token).getSubject()
+        );
+    }
+
+    public UUID extractSessionId(String token) {
+        return UUID.fromString(
+                extractAllClaims(token).get("sessionId", String.class)
         );
     }
 

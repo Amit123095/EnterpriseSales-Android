@@ -1,10 +1,10 @@
-
 package com.amit.enterprisesales.feature.authentication.data.repository
 
 import android.util.Log
 import com.amit.enterprisesales.feature.authentication.data.local.AuthTokenStorage
 import com.amit.enterprisesales.feature.authentication.data.remote.datasource.AuthRemoteDataSource
 import com.amit.enterprisesales.feature.authentication.data.remote.dto.LoginRequestDto
+import com.amit.enterprisesales.feature.authentication.data.remote.dto.LogoutRequestDto
 import com.amit.enterprisesales.feature.authentication.domain.model.AuthResult
 import com.amit.enterprisesales.feature.authentication.domain.model.AuthSession
 import com.amit.enterprisesales.feature.authentication.domain.model.AuthUser
@@ -13,6 +13,8 @@ import com.amit.enterprisesales.feature.authentication.domain.repository.AuthRep
 import java.io.IOException
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import retrofit2.HttpException
 
 class AuthRepositoryImpl @Inject constructor(
@@ -39,14 +41,22 @@ class AuthRepositoryImpl @Inject constructor(
                 )
             )
 
+            val currentTimeMillis = System.currentTimeMillis()
+
             val expiresAtEpochMillis =
-                System.currentTimeMillis() + (response.expiresIn * 1000L)
+                currentTimeMillis + (response.expiresIn * 1000L)
+
+            val refreshExpiresAtEpochMillis =
+                currentTimeMillis + (response.refreshExpiresIn * 1000L)
 
             failureStage = "Secure token storage"
 
             tokenStorage.saveToken(
                 token = response.accessToken,
-                expiresAtEpochMillis = expiresAtEpochMillis
+                expiresAtEpochMillis = expiresAtEpochMillis,
+                refreshToken = response.refreshToken,
+                refreshExpiresAtEpochMillis = refreshExpiresAtEpochMillis,
+                sessionId = response.sessionId
             )
 
             AuthResult.Success(
@@ -117,7 +127,10 @@ class AuthRepositoryImpl @Inject constructor(
             val storedToken = tokenStorage.getToken()
                 ?: return SessionRestoreResult.NoSession
 
-            if (storedToken.expiresAtEpochMillis <= System.currentTimeMillis()) {
+            if (
+                storedToken.refreshExpiresAtEpochMillis <=
+                System.currentTimeMillis()
+            ) {
                 tokenStorage.clearToken()
 
                 return SessionRestoreResult.SessionExpired(
@@ -129,9 +142,15 @@ class AuthRepositoryImpl @Inject constructor(
 
             val currentUser = remoteDataSource.getCurrentUser()
 
+            // The Authenticator may have refreshed the access token.
+            val latestToken = tokenStorage.getToken()
+                ?: return SessionRestoreResult.SessionExpired(
+                    "Your session is no longer valid. Please log in again."
+                )
+
             SessionRestoreResult.Success(
                 session = AuthSession(
-                    accessToken = storedToken.token,
+                    accessToken = latestToken.token,
                     user = AuthUser(
                         id = currentUser.userId,
                         name = currentUser.fullName,
@@ -195,6 +214,28 @@ class AuthRepositoryImpl @Inject constructor(
     }
 
     override suspend fun logout() {
-        tokenStorage.clearToken()
+        try {
+            val storedToken = tokenStorage.getToken()
+
+            if (storedToken != null) {
+                remoteDataSource.logout(
+                    LogoutRequestDto(
+                        sessionId = storedToken.sessionId
+                    )
+                )
+            }
+        } catch (exception: CancellationException) {
+            throw exception
+        } catch (exception: Exception) {
+            Log.w(
+                TAG,
+                "Server logout failed. Clearing local session.",
+                exception
+            )
+        } finally {
+            withContext(NonCancellable) {
+                tokenStorage.clearToken()
+            }
+        }
     }
 }
